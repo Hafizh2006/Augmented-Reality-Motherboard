@@ -48,6 +48,13 @@ body.ar #lock,body.ar #exit{display:block}
   #start{display:block}
   .desk{display:none}
 }
+body:not(.ar) #stage{display:none}
+body:not(.ar) main{display:block;height:auto;min-height:100dvh}
+body:not(.ar) aside{max-width:520px;margin:auto;border:0;text-align:center}
+body:not(.ar) #qr{width:min(360px,100%);margin:20px auto}
+body:not(.ar) ol{text-align:left}
+body:not(.ar) .dot{display:none}
+#info.hide{display:none}
 </style>
 </head>
 <body>
@@ -59,15 +66,15 @@ body.ar #lock,body.ar #exit{display:block}
       <button id="lock">Kunci posisi</button>
       <button id="exit">Keluar</button>
     </div>
-    <div id="info">
+    <div id="info" class="hide">
       <h2 id="title">Kenali isi motherboard</h2>
       <p id="desc">Ketuk titik emas pada papan. Geser untuk memutar, cubit atau scroll untuk memperbesar.</p>
       <nav><button id="prev">Sebelumnya</button><button id="reset">Atur ulang</button><button id="next">Berikutnya</button></nav>
     </div>
   </section>
   <aside>
-    <h1>Bedah Motherboard AR</h1>
-    <p>Lihat motherboard muncul di atas QR code, lalu jelajahi komponennya.</p>
+    <h1>Marker AR Motherboard</h1>
+    <p>Motherboard 3D muncul di atas marker QR ini saat dilihat lewat kamera AR.</p>
     <button id="start">Mulai kamera AR</button>
     <div class="desk">
       <div id="qr" aria-label="QR code AR"></div>
@@ -136,7 +143,7 @@ new GLTFLoader().load("motherboard__components.glb", gltf => {
   board.position.set(-mid.x*s, -mid.y*s, -box.min.z*s);
   board.add(gltf.scene);
   parts.forEach(makeDot);
-  status.textContent = ar ? "Arahkan kamera ke QR code" : "Model siap";
+  if (ar) status.textContent = "Arahkan kamera ke marker QR";
 }, e => {
   if (e.total) status.textContent = `Memuat model ${Math.round(e.loaded/e.total*100)}%`;
 }, () => status.textContent = "Model gagal dimuat. Pastikan file .glb satu folder dengan index.html.");
@@ -188,11 +195,12 @@ renderer.domElement.addEventListener("wheel", e => { e.preventDefault(); zoom(Ma
 $("#reset").onclick = () => { user.rotation.set(0,0,0); user.scale.setScalar(1); };
 
 // ---------- AR: lacak QR ----------
-let ar = false, locked = false, seen = false, lastScan = 0;
+let ar = false, locked = false, seen = false, lastScan = 0, lastSeen = 0;
 const scan = document.createElement("canvas"), ctx = scan.getContext("2d", {willReadFrequently:true});
 const goalPos = new THREE.Vector3(), goalRot = new THREE.Quaternion();
 
 async function startAR(){
+  document.body.classList.add("ar"); anchor.visible = false; resize();
   if (!navigator.mediaDevices?.getUserMedia) {
     status.textContent = "Kamera hanya bisa dibuka lewat alamat HTTPS.";
     return;
@@ -202,22 +210,22 @@ async function startAR(){
       video:{facingMode:"environment", width:{ideal:1280}, height:{ideal:720}}});
     await video.play();
   } catch {
-    status.textContent = "Kamera belum diizinkan. Izinkan di pengaturan browser, lalu ketuk Mulai kamera AR.";
+    status.textContent = "Kamera belum diizinkan. Izinkan di pengaturan browser, lalu ketuk tulisan ini.";
     return;
   }
   ar = true; seen = false; locked = false; anchor.visible = false;
   user.rotation.set(0,0,0); user.scale.setScalar(1);
-  document.body.classList.add("ar"); scrollTo(0,0);
+  scrollTo(0,0);
   $("#lock").textContent = "Kunci posisi";
   status.textContent = "Arahkan kamera ke QR code";
   resize();
 }
 $("#start").onclick = startAR;
+status.onclick = () => { if (!ar) startAR(); };
 $("#exit").onclick = () => {
   video.srcObject.getTracks().forEach(t => t.stop());
   ar = false; document.body.classList.remove("ar");
-  anchor.visible = true; anchor.position.set(0,0,0); anchor.quaternion.identity();
-  status.textContent = "Model siap";
+  seen = false; $("#info").classList.add("hide");
   resize();
 };
 $("#lock").onclick = () => {
@@ -249,7 +257,10 @@ function track(now){
   const img = ctx.getImageData(0,0,scan.width,scan.height);
   const code = jsQR(img.data, img.width, img.height, {inversionAttempts:"dontInvert"});
   if (!code || !code.data.includes("ar=1")) {
-    if (seen) status.textContent = "QR tidak terlihat. Model ditahan di posisi terakhir.";
+    if (seen && now - lastSeen > 600) {
+      seen = false; anchor.visible = false; $("#info").classList.add("hide");
+      status.textContent = "Arahkan kamera ke marker QR";
+    }
     return;
   }
   const s = coverScale(), f = focal(), L = code.location;
@@ -271,7 +282,8 @@ function track(now){
   flip(a); flip(b);
   goalRot.setFromRotationMatrix(new THREE.Matrix4().makeBasis(a, b, a.clone().cross(b)));
   if (!seen) { anchor.position.copy(goalPos); anchor.quaternion.copy(goalRot); seen = true; anchor.visible = true; }
-  status.textContent = "QR terdeteksi";
+  lastSeen = now; $("#info").classList.remove("hide");
+  status.textContent = "Marker terdeteksi";
 }
 
 // ---------- Render ----------
